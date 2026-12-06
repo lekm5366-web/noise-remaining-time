@@ -20,6 +20,13 @@
   #reset { position: fixed; z-index: 3; left: 50%; bottom: 44px; transform: translateX(-50%); min-height: 44px; padding: 0 22px; border-radius: 22px; border: 1px solid #4a4741; background: rgba(20,20,22,.85); color: #e9e5dc; font: inherit; font-size: 15px; letter-spacing: .02em; cursor: pointer; touch-action: manipulation; }
   #reset:active { background: #2a2926; }
   @media (max-width: 700px) { #reset { bottom: 46px; } }
+  #intro { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: rgba(10,10,12,.82); transition: opacity .35s; }
+  #intro.hide { opacity: 0; pointer-events: none; }
+  #intro .card { width: min(320px, 84vw); padding: 30px 26px 24px; border-radius: 18px; background: #1b1a1d; border: 1px solid #3a3833; color: #e9e5dc; text-align: center; }
+  #intro svg { width: 44px; height: 44px; margin-bottom: 14px; }
+  #intro h2 { margin: 0 0 8px; font-size: 19px; font-weight: 600; }
+  #intro p { margin: 0 0 22px; font-size: 14px; line-height: 1.6; color: #bdb8ad; }
+  #intro button { width: 100%; min-height: 48px; border: 0; border-radius: 24px; background: #e9e5dc; color: #121214; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
   #title span { color: #8d887e; margin-left: 10px; font-size: 12px; letter-spacing: .02em; }
 </style>
 </head>
@@ -39,6 +46,12 @@
     <b>R</b> 되돌리기 · <b>S</b> 이미지 저장 · <b>F</b> 전체화면 · <b>H</b> 안내 숨기기</div>
     <div class="h-touch"><b>탭</b> 공사장 드릴<br><b>두 번 탭</b> 앰프 연결<br><b>길게 누르기</b> 종이 구기기<br><b>두 손가락 탭</b> 선풍기 켜기·끄기<br><b>좌우로 밀기</b> 작품 넘기기</div>
   </div>
+  <div id="intro"><div class="card">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#e9e5dc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+    <h2>소리 볼륨을 높여주세요</h2>
+    <p>이 작품은 잡음을 듣는 작업이에요.<br>휴대폰 무음 모드를 끄고 볼륨을 올려 주세요.</p>
+    <button id="start" type="button">시작하기</button>
+  </div></div>
   <button id="reset" type="button">↻ 새로고침</button>
   <div id="act"></div>
   <div id="credit">원작 이미지: 박종규(J. PARK) · 소리: Freesound CC0</div>
@@ -361,6 +374,13 @@ stage.addEventListener('touchcancel', () => { S.pressing = false; T.multi = fals
 const resetBtn = document.getElementById('reset');
 ['mousedown','mouseup','touchstart','touchend'].forEach(ev => resetBtn.addEventListener(ev, e => e.stopPropagation()));
 resetBtn.addEventListener('click', e => { e.stopPropagation(); if (S.fanOn) fan(); for (const k in AU) { clearTimeout(AU[k]._t); AU[k].pause(); } S.drillT = -99; S.ampT = -99; S.cr = 0; S.pressing = false; restore(); label('새로고침'); });
+
+const intro = document.getElementById('intro');
+['mousedown','mouseup','touchstart','touchend','wheel'].forEach(ev => intro.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
+document.getElementById('start').addEventListener('click', () => {
+  for (const k in AU) { const a = AU[k]; a.muted = true; a.play().then(() => { a.pause(); a.currentTime = 0; a.muted = false; }).catch(() => { a.muted = false; }); }
+  intro.classList.add('hide');
+});
 
 // ---------- start ----------
 let loaded = 0;
