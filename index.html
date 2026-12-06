@@ -351,7 +351,6 @@ stage.addEventListener('touchend', e => {
   const x = T.sx, y = T.sy; T.tapTimer = setTimeout(() => drill(x, y), 300);
 }, { passive: false });
 stage.addEventListener('touchcancel', () => { S.pressing = false; T.multi = false; });
-if (TOUCH) setTimeout(() => document.getElementById('help').style.opacity = 0, 9000);
 
 // ---------- start ----------
 let loaded = 0;
