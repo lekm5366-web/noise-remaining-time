@@ -44,7 +44,7 @@
     <b>왼쪽 길게 누르기</b> 종이 구기기<br>
     <b>휠 굴리기 · ← →</b> 작품 넘기기<br>
     <b>R</b> 되돌리기 · <b>S</b> 이미지 저장 · <b>F</b> 전체화면 · <b>H</b> 안내 숨기기</div>
-    <div class="h-touch"><b>탭</b> 공사장 드릴<br><b>두 번 탭</b> 앰프 연결<br><b>길게 누르기</b> 종이 구기기<br><b>두 손가락 탭</b> 선풍기 켜기·끄기<br><b>좌우로 밀기</b> 작품 넘기기</div>
+    <div class="h-touch"><b>탭</b> 공사장 드릴<br><b>두 손가락 탭</b> 앰프 연결<br><b>길게 누르기</b> 종이 구기기<br><b>위아래로 밀기</b> 선풍기 켜기·끄기<br><b>좌우로 밀기</b> 작품 넘기기</div>
   </div>
   <div id="intro"><div class="card">
     <svg viewBox="0 0 24 24" fill="none" stroke="#e9e5dc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>
@@ -79,19 +79,26 @@ function fit() { const s = Math.min(innerWidth / W, innerHeight / H); stage.styl
 addEventListener('resize', fit); fit();
 
 // ---------- sound ----------
-const VOL = { fan: .35, drill: .7, amp: .55, paper: .7 };
-const AU = {};
-for (const k in SNDS) { AU[k] = new Audio(SNDS[k]); AU[k].preload = 'auto'; }
-AU.fan.loop = true;
-function fadeOut(a) {
-  const step = () => { a.volume = Math.max(0, a.volume - .08); if (a.volume > 0) setTimeout(step, 20); else a.pause(); };
-  step();
-}
-function play(k, start = 0, dur = 0) {
-  const a = AU[k]; clearTimeout(a._t); a.pause();
-  try { a.currentTime = start; } catch (e) {}
-  a.volume = VOL[k]; a.play().catch(() => {});
-  if (dur) a._t = setTimeout(() => fadeOut(a), dur * 1000);
+const AC = window.AudioContext || window.webkitAudioContext;
+const actx = new AC();
+const master = actx.createDynamicsCompressor(); master.connect(actx.destination);
+const VOL = { fan: .4, drill: .55, amp: .9, paper: 2.4 };
+const OFF = { amp: 3.2 };
+const BUF = {}, LIVE = { fan: [], drill: [], amp: [], paper: [] };
+const b64 = s => { const bin = atob(s.split(',')[1]); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+for (const k in SNDS) actx.decodeAudioData(b64(SNDS[k])).then(b => { BUF[k] = b; }).catch(() => {});
+function unlock() { if (actx.state !== 'running') actx.resume().catch(() => {}); }
+function stopRec(r, fade = .12) { const n = actx.currentTime; try { r.g.gain.setTargetAtTime(0, n, fade / 3); r.s.stop(n + fade); } catch (e) {} }
+function stopAll(k, fade) { (k ? [k] : Object.keys(LIVE)).forEach(x => LIVE[x].slice().forEach(r => stopRec(r, fade))); }
+function play(k) {
+  unlock(); const b = BUF[k]; if (!b) return 0;
+  const s = actx.createBufferSource(), g = actx.createGain();
+  s.buffer = b; s.loop = k === 'fan'; g.gain.value = VOL[k];
+  s.connect(g); g.connect(master); s.start(0, OFF[k] || 0);
+  const r = { s, g }; LIVE[k].push(r);
+  s.onended = () => { const i = LIVE[k].indexOf(r); if (i >= 0) LIVE[k].splice(i, 1); };
+  if (LIVE[k].length > 3) stopRec(LIVE[k][0], .3);
+  return b.duration - (OFF[k] || 0);
 }
 
 // ---------- action label (for the video) ----------
@@ -129,7 +136,7 @@ function buildParticles(img) {
 }
 
 // ---------- state ----------
-const S = { fanOn: 0, fan: 0, frac: 0, drillT: -99, drillX: 0, drillY: 0, ampT: -99, ampX: 0, ampY: 0,
+const S = { fanOn: 0, fan: 0, frac: 0, drillT: -99, drillDur: 7, drillX: 0, drillY: 0, ampT: -99, ampX: 0, ampY: 0,
             pressing: false, pressT: 0, pressX: 0, pressY: 0, paperFired: false, crX: 640, crY: 360, cr: 0, work: 0 };
 const imgs = [];
 function setWork(i) {
@@ -143,9 +150,9 @@ function restore() {
   for (let i = 0; i < N; i++) { P[i*4] = HM[i*3]; P[i*4+1] = HM[i*3+1]; P[i*4+2] = 0; P[i*4+3] = 0; }
   tctx.clearRect(0, 0, W, H); mctx.clearRect(0, 0, W, H); label('되돌리기');
 }
-function fan() { S.fanOn = 1 - S.fanOn; if (S.fanOn) { play('fan'); label(TOUCH ? '두 손가락 탭 · 선풍기 켜짐' : '휠 클릭 · 선풍기 켜짐'); } else { fadeOut(AU.fan); label(TOUCH ? '두 손가락 탭 · 선풍기 꺼짐' : '휠 클릭 · 선풍기 꺼짐'); } }
-function drill(x, y) { S.drillT = now(); S.drillX = x; S.drillY = y; play('drill', 0, 2.7); label(TOUCH ? '탭 · 공사장 드릴' : '왼쪽 클릭 · 공사장 드릴'); }
-function amp(x, y) { S.ampT = now(); S.ampX = x; S.ampY = y; play('amp', 3.24, 1.1); label(TOUCH ? '두 번 탭 · 앰프 연결' : '오른쪽 클릭 · 앰프 연결'); }
+function fan() { S.fanOn = 1 - S.fanOn; if (S.fanOn) { play('fan'); label(TOUCH ? '위아래로 밀기 · 선풍기 켜짐' : '휠 클릭 · 선풍기 켜짐'); } else { stopAll('fan', .5); label(TOUCH ? '위아래로 밀기 · 선풍기 꺼짐' : '휠 클릭 · 선풍기 꺼짐'); } }
+function drill(x, y) { S.drillT = now(); S.drillX = x; S.drillY = y; S.drillDur = play('drill') || 7; label(TOUCH ? '탭 · 공사장 드릴' : '왼쪽 클릭 · 공사장 드릴'); }
+function amp(x, y) { S.ampT = now(); S.ampX = x; S.ampY = y; play('amp'); label(TOUCH ? '두 손가락 탭 · 앰프 연결' : '오른쪽 클릭 · 앰프 연결'); }
 const now = () => performance.now() / 1000;
 
 // ---------- simulation ----------
@@ -153,7 +160,7 @@ function step(dt, t) {
   S.fan += (S.fanOn - S.fan) * Math.min(1, dt * 3);
   S.frac = S.fanOn ? Math.min(1, S.frac + .15 * dt) : 0;
   const dT = t - S.drillT; let hit = 0, R = 0;
-  if (dT < 2.6) { const ph = (dT % .22) / .22; hit = Math.max(0, 1 - ph * 4); R = Math.min(.32, .07 + .025 * Math.floor(dT / .22)) * U0; }
+  if (dT < S.drillDur) { hit = (.55 + .45 * Math.sin(dT * 6.283 * 8)) * Math.min(1, (S.drillDur - dT) / .5); R = Math.min(.32, .07 + .035 * dT) * U0; }
   const aT = t - S.ampT, ampOn = aT < 1.6;
   const drag = Math.pow(.3, dt), g = .8 * U0 * dt * (1 - S.fan * .9);
   const fanA = S.fan * 1.3 * U0 * dt;
@@ -170,7 +177,7 @@ function step(dt, t) {
     if (hit > 0) {
       const dx = x - S.drillX, dy = y - S.drillY, r = Math.hypot(dx, dy) + 1e-3;
       if (r < R) {
-        const k = hit * (1 - r / R) * (1 - r / R) * (.4 + h) * dt * 7 * U0;
+        const k = hit * (1 - r / R) * (1 - r / R) * (.4 + h) * dt * 2.2 * U0;
         vx += dx / r * .35 * k; vy += (dy / r * .35 + .9) * k;
       }
     }
@@ -194,7 +201,7 @@ function step(dt, t) {
   }
   // long press -> paper
   if (S.pressing && !S.paperFired && t - S.pressT >= .45) {
-    S.paperFired = true; S.crX = S.pressX; S.crY = S.pressY; play('paper', 0, 3); label('길게 누르기 · 종이 구기기');
+    S.paperFired = true; S.crX = S.pressX; S.crY = S.pressY; play('paper'); label('길게 누르기 · 종이 구기기');
   }
   const target = S.pressing && S.paperFired ? 1 : 0;
   S.cr += (target - S.cr) * Math.min(1, dt * (target ? 5 : 1));
@@ -277,7 +284,7 @@ function draw(t, hit, aT) {
     fxc.drawImage(marks, 0, y, W, 6, off, y, W, 6);
   }
   // drill shake
-  const sx = (Math.random() - .5) * 16 * hit, sy = (Math.random() - .5) * 16 * hit;
+  const sx = (Math.random() - .5) * 7 * hit, sy = (Math.random() - .5) * 7 * hit;
   stage.style.translate = `${sx}px ${sy}px`;
 }
 
@@ -335,7 +342,7 @@ addEventListener('keyup', e => { if (e.key === '4') S.pressing = false; });
 // ---------- touch (phone) ----------
 const T = { start: 0, sx: 0, sy: 0, x: 0, y: 0, multi: false, maxTouches: 0, lastTap: 0, lastX: 0, lastY: 0, tapTimer: 0, swipe: false };
 stage.addEventListener('touchstart', e => {
-  e.preventDefault();
+  e.preventDefault(); unlock();
   const n = e.touches.length; T.maxTouches = Math.max(T.maxTouches, n);
   if (n === 1) {
     const [x, y] = pos(e.touches[0]);
@@ -355,30 +362,27 @@ stage.addEventListener('touchend', e => {
   e.preventDefault();
   if (e.touches.length > 0) return;
   const t = now(), dur = t - T.start;
-  if (T.multi) { if (T.maxTouches >= 2 && dur < .6) fan(); T.multi = false; S.pressing = false; return; }
+  if (T.multi) { if (T.maxTouches >= 2 && dur < .6) amp(T.sx, T.sy); T.multi = false; S.pressing = false; return; }
   if (S.paperFired) { S.pressing = false; return; }
   S.pressing = false;
   if (T.swipe) {
-    const dx = T.x - T.sx;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(T.y - T.sy)) { setWork(S.work + (dx < 0 ? 1 : -1)); label('작품 ' + (S.work + 1)); }
+    const dx = T.x - T.sx, dy = T.y - T.sy;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) { setWork(S.work + (dx < 0 ? 1 : -1)); label('작품 ' + (S.work + 1)); }
+    else if (Math.abs(dy) > 60) fan();
     return;
   }
-  if (t - T.lastTap < .3 && Math.hypot(T.sx - T.lastX, T.sy - T.lastY) < 60) {
-    clearTimeout(T.tapTimer); T.lastTap = 0; amp(T.sx, T.sy); return;
-  }
-  T.lastTap = t; T.lastX = T.sx; T.lastY = T.sy;
-  const x = T.sx, y = T.sy; T.tapTimer = setTimeout(() => drill(x, y), 300);
+  drill(T.sx, T.sy);
 }, { passive: false });
 stage.addEventListener('touchcancel', () => { S.pressing = false; T.multi = false; });
 
 const resetBtn = document.getElementById('reset');
 ['mousedown','mouseup','touchstart','touchend'].forEach(ev => resetBtn.addEventListener(ev, e => e.stopPropagation()));
-resetBtn.addEventListener('click', e => { e.stopPropagation(); if (S.fanOn) fan(); for (const k in AU) { clearTimeout(AU[k]._t); AU[k].pause(); } S.drillT = -99; S.ampT = -99; S.cr = 0; S.pressing = false; restore(); label('새로고침'); });
+resetBtn.addEventListener('click', e => { e.stopPropagation(); if (S.fanOn) fan(); stopAll(null, .2); S.drillT = -99; S.ampT = -99; S.cr = 0; S.pressing = false; restore(); label('새로고침'); });
 
 const intro = document.getElementById('intro');
 ['mousedown','mouseup','touchstart','touchend','wheel'].forEach(ev => intro.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
 document.getElementById('start').addEventListener('click', () => {
-  for (const k in AU) { const a = AU[k]; a.muted = true; a.play().then(() => { a.pause(); a.currentTime = 0; a.muted = false; }).catch(() => { a.muted = false; }); }
+  unlock(); const o = actx.createBufferSource(); o.buffer = actx.createBuffer(1, 1, 22050); o.connect(actx.destination); o.start(0);
   intro.classList.add('hide');
 });
 
